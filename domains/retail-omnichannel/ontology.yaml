@@ -1,0 +1,150 @@
+domain:
+  id: retail-omnichannel
+  name: 新零售全渠道经营（通用性验证包）
+  short_name: 新零售全渠道
+  version: "1.0.0"
+  industry: Omnichannel Retail
+  description: 用于验证底座跨行业通用性的轻量新零售本体包，涵盖门店云仓、商品主数据与全渠道订单（含退款/刷单/测试单陷阱）。
+  db_file: retail.duckdb
+  reference_date: "2026-12-24"
+
+stages:
+  - id: master
+    label: 门店与商品主数据
+    color: "#475569"
+  - id: distribution
+    label: 全渠道交易与会员
+    color: "#059669"
+
+entities:
+  - id: RetailStore
+    label: 门店与云仓节点
+    en_label: Retail Store
+    stage: master
+    physical_table: retail_stores
+    primary_key: store_id
+    position: { x: 80, y: 120 }
+    description: 线下直营店、线上旗舰店及小程序云仓节点，按大区与城市线级划分。
+    synonyms: ["门店", "渠道", "线上", "线下", "小程序", "大区", "云仓"]
+    key_attributes:
+      - { name: store_id, label: 门店编码, type: string }
+      - { name: store_name, label: 门店名称, type: string }
+      - { name: region, label: 大区, type: string }
+      - { name: channel, label: 渠道(OFFLINE/ONLINE/MINI_PROGRAM), type: string }
+      - { name: city_tier, label: 城市线级, type: string }
+
+  - id: RetailSKU
+    label: 商品主数据
+    en_label: Retail SKU
+    stage: master
+    physical_table: retail_skus
+    primary_key: sku_id
+    position: { x: 80, y: 300 }
+    description: 全渠道在售商品 SKU 主数据，含品类、零售价、进货成本与爆品标识。
+    synonyms: ["商品", "SKU", "品类", "爆品", "成本价", "零售价"]
+    key_attributes:
+      - { name: sku_id, label: 商品编码, type: string }
+      - { name: sku_name, label: 商品名称, type: string }
+      - { name: category, label: 商品品类, type: string }
+      - { name: unit_price, label: 标价, type: number }
+      - { name: cost_price, label: 成本价, type: number }
+      - { name: is_hero_sku, label: 是否核心爆品, type: boolean }
+
+  - id: RetailOrder
+    label: 全渠道订单明细
+    en_label: Retail Order
+    stage: distribution
+    physical_table: retail_orders
+    primary_key: order_id
+    position: { x: 430, y: 210 }
+    description: 全渠道交易流水，混合了已支付订单、退款单、取消单及内部 QA 测试单，含毛交易额 GMV 与实收净额。
+    synonyms: ["订单", "销售额", "GMV", "净销售额", "退款", "复购率", "会员", "毛利率", "测试单"]
+    key_attributes:
+      - { name: order_id, label: 订单号, type: string }
+      - { name: order_date, label: 下单日期, type: date }
+      - { name: member_id, label: 会员ID, type: string }
+      - { name: qty, label: 购买件数, type: integer }
+      - { name: gmv_gross, label: 吊牌毛GMV, type: number }
+      - { name: net_sales, label: 实收净销售额, type: number }
+      - { name: order_status, label: 订单状态(PAID/REFUNDED/CANCELLED/TEST_ORDER), type: string }
+
+relations:
+  - id: SOLD_AT
+    from: RetailStore
+    to: RetailOrder
+    label: 渠道成交
+    join_sql: "retail_stores.store_id = retail_orders.store_id"
+    cardinality: "1:N"
+  - id: CONTAINS_SKU
+    from: RetailSKU
+    to: RetailOrder
+    label: 包含商品
+    join_sql: "retail_skus.sku_id = retail_orders.sku_id"
+    cardinality: "1:N"
+
+metrics:
+  - id: retail_net_sales
+    label: 全渠道有效净销售额
+    certified: true
+    owner: 零售经营分析部
+    unit: "元"
+    synonyms: ["净销售额", "真实销售额", "有效营收", "实收金额"]
+    related_entities: [RetailOrder, RetailStore, RetailSKU]
+    formula_human: "仅统计 order_status = 'PAID' 的 net_sales，严格剔除 REFUNDED（退款）、CANCELLED（取消）与 TEST_ORDER（内部测试单），不采用吊牌毛额 gmv_gross。"
+    sql_snippet: "ROUND(SUM(CASE WHEN o.order_status = 'PAID' THEN o.net_sales ELSE 0 END), 2)"
+    trap_warning: "订单表含 8% 内部压测 TEST_ORDER 与 11% REFUNDED 订单，且 gmv_gross 比实收 net_sales 高约 18%"
+
+  - id: member_repurchase_rate
+    label: 会员复购率
+    certified: true
+    owner: 会员增长中心
+    unit: "%"
+    synonyms: ["复购率", "会员复购", "回头客比例"]
+    related_entities: [RetailOrder, RetailStore]
+    formula_human: "统计周期内有效支付（order_status = 'PAID'）订单数 ≥ 2 的独立会员数 / 至少有 1 笔有效支付订单的独立会员总数 × 100%。"
+    sql_snippet: "ROUND(100.0 * COUNT(DISTINCT CASE WHEN member_paid_cnt >= 2 THEN member_id END) / NULLIF(COUNT(DISTINCT member_id), 0), 2)"
+    trap_warning: "需排除退款单、测试单以及非会员游客（member_id IS NULL）"
+
+rules:
+  - id: rule_valid_retail_order
+    label: 有效零售成交过滤规则
+    certified: true
+    related_entities: [RetailOrder]
+    condition_human: "任何销售/毛利/复购统计必须限定 order_status = 'PAID'，剔除 TEST_ORDER、REFUNDED 与 CANCELLED。"
+    trap_category: test_and_refund_trap
+
+actions:
+  - id: promo_margin_rebalance
+    label: 高退款渠道品控整改与毛利优化
+    category: CHANNEL_OPTIMIZATION
+    icon: SlidersHorizontal
+    description: 针对退款率异常偏高的线上渠道与爆品 SKU，下发详情页尺码校准与促销折扣收窄方案。
+    parameters:
+      - { name: discount_cap_pct, label: 促销折扣上限收紧至（%）, type: slider, min: 5, max: 25, step: 5, default: 10 }
+      - name: target_channel
+        label: 优先整改渠道
+        type: select
+        default: ONLINE
+        options:
+          - { value: ONLINE, label: "线上旗舰店（当前退款率 19.5%）" }
+          - { value: MINI_PROGRAM, label: "小程序云仓（当前退款率 12.1%）" }
+
+demo_questions:
+  - id: retail_q1
+    tag: "跨行业 · A/B 对比"
+    tag_type: ab
+    question: "上月各区域门店剔除退款与测试单后的净销售额和会员复购率是多少？"
+    hint: "一键切换新零售本体包，同样精准过滤测试单/退款与毛净额陷阱"
+    recommended_ab: true
+  - id: retail_q2
+    tag: "异常下钻 + Action"
+    tag_type: root_cause
+    question: "哪个渠道和品类的退款率异常偏高？帮我分析原因并给出优化建议。"
+    hint: "验证通用底座在新零售场景下同样支持根因下钻与 Action 推演"
+    recommended_ab: true
+  - id: retail_q3
+    tag: "诚实拒答 · Jev 门控"
+    tag_type: refusal
+    question: "上个月各门店的抖音信息流投流 ROI 是多少？"
+    hint: "验证跨行业切换后 Jev 1.16 依然能准确识别新本体范围并诚实拒答"
+    recommended_ab: false

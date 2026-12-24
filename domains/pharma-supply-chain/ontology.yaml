@@ -1,0 +1,424 @@
+domain:
+  id: pharma-supply-chain
+  name: 医药全链路供应链（产-运-销）
+  short_name: 医药供应链
+  version: "1.0.0"
+  industry: Pharmaceutical & Life Sciences
+  description: 覆盖上游 API 原料产供与 QA 放行、中游 GSP 冷链物流履约、下游两票制商业分销与批号效期管理的企业级语义本体层。
+  db_file: pharma.duckdb
+  reference_date: "2026-12-24"
+
+stages:
+  - id: production
+    label: 上游产供与 QA
+    color: "#4F46E5"
+  - id: coldchain
+    label: 中游冷链与 GSP 合规
+    color: "#0284C7"
+  - id: distribution
+    label: 下游商业分销与效期
+    color: "#059669"
+  - id: master
+    label: 核心主数据
+    color: "#475569"
+
+entities:
+  - id: APISupplier
+    label: 原料供应商
+    en_label: API Supplier
+    stage: production
+    physical_table: erp_api_suppliers
+    primary_key: supplier_id
+    position: { x: 40, y: 60 }
+    description: 提供生物制剂原液及化药原料药（API）的上游认证供应商，受 GMP 资质与风险等级管控。
+    synonyms: ["原料药厂", "API供应商", "上游供应商", "原液供应商", "苏源生物"]
+    key_attributes:
+      - { name: supplier_id, label: 供应商编码, type: string }
+      - { name: supplier_name, label: 供应商名称, type: string }
+      - { name: api_material, label: 供应原料, type: string }
+      - { name: gmp_status, label: GMP认证状态, type: string }
+      - { name: lead_time_std_days, label: 标准交期(天), type: integer }
+      - { name: risk_tier, label: 风险等级, type: string }
+
+  - id: APILot
+    label: 原料采购批次
+    en_label: API Lot
+    stage: production
+    physical_table: erp_api_po_lots
+    primary_key: api_lot_id
+    position: { x: 260, y: 60 }
+    description: 上游原料药采购订单对应的到货检验批次，记录计划/实际到货与延误天数。
+    synonyms: ["原料批次", "API批次", "到货延误", "采购批次", "来料质检"]
+    key_attributes:
+      - { name: api_lot_id, label: 原料批次号, type: string }
+      - { name: supplier_id, label: 供应商编码, type: string }
+      - { name: planned_arrival, label: 计划到货日, type: date }
+      - { name: actual_arrival, label: 实际到货日, type: date }
+      - { name: delay_days, label: 延误天数, type: integer }
+      - { name: qc_pass_flag, label: 质检通过, type: boolean }
+
+  - id: DrugProduct
+    label: 药品主数据
+    en_label: Drug Product
+    stage: master
+    physical_table: mdm_products
+    primary_key: product_id
+    position: { x: 260, y: 240 }
+    description: 药品主数据，包含生物制剂/化药/疫苗分类、2-8°C 冷链要求、不含税单价、效期月数及集采属性。
+    synonyms: ["药品", "品种", "SKU", "生物制剂", "化药", "疫苗", "单抗", "PD-1", "冷链药", "集采药"]
+    key_attributes:
+      - { name: product_id, label: 药品编码, type: string }
+      - { name: generic_name, label: 通用名, type: string }
+      - { name: brand_name, label: 商品名, type: string }
+      - { name: category, label: 药品大类, type: string }
+      - { name: storage_temp, label: 温控条件, type: string }
+      - { name: unit_price_net, label: 不含税单价, type: number }
+      - { name: is_vbp, label: 是否国家集采, type: boolean }
+
+  - id: ProductionBatch
+    label: 生产批号与 QA
+    en_label: Production Batch
+    stage: production
+    physical_table: mes_prod_batches
+    primary_key: batch_no
+    position: { x: 490, y: 150 }
+    description: 成品制药生产批号，关联上游原料批次与药品主数据，记录生产日期、有效期与 QA 放行/检疫/冻结状态。
+    synonyms: ["生产批号", "批号", "效期", "QA放行", "检疫待放行", "GSP冻结", "批次状态"]
+    key_attributes:
+      - { name: batch_no, label: 生产批号, type: string }
+      - { name: product_id, label: 药品编码, type: string }
+      - { name: api_lot_id, label: 关联原料批次, type: string }
+      - { name: mfg_date, label: 生产日期, type: date }
+      - { name: exp_date, label: 有效期至, type: date }
+      - { name: batch_qty, label: 批量, type: integer }
+      - { name: qa_status, label: QA状态(RELEASED/QUARANTINE/FROZEN/REJECTED), type: string }
+
+  - id: Carrier
+    label: 医药承运商
+    en_label: Carrier
+    stage: coldchain
+    physical_table: tms_carriers
+    primary_key: carrier_id
+    position: { x: 490, y: 360 }
+    description: 承担医药干线与城配运输的物流承运商，按 GSP 资质等级及冷链能力分级管理。
+    synonyms: ["承运商", "物流商", "冷链物流", "国药冷链", "顺丰医药", "捷冷物流"]
+    key_attributes:
+      - { name: carrier_id, label: 承运商编码, type: string }
+      - { name: carrier_name, label: 承运商名称, type: string }
+      - { name: gsp_grade, label: GSP等级, type: string }
+      - { name: cold_chain_capable, label: 具备冷链资质, type: boolean }
+
+  - id: Shipment
+    label: 冷链与干线运单
+    en_label: Shipment
+    stage: coldchain
+    physical_table: tms_shipments
+    primary_key: shipment_id
+    position: { x: 720, y: 290 }
+    description: 批次级别的仓库干线调拨与客户配送运单，记录承诺/实际送达、签收数量及温控超限标志。
+    synonyms: ["运单", "发运", "冷链运输", "干线", "准时交付", "OTIF", "延误运单", "线路"]
+    key_attributes:
+      - { name: shipment_id, label: 运单号, type: string }
+      - { name: batch_no, label: 批号, type: string }
+      - { name: carrier_id, label: 承运商编码, type: string }
+      - { name: promised_date, label: 承诺送达日, type: date }
+      - { name: delivered_date, label: 实际送达日, type: date }
+      - { name: temp_excursion_flag, label: 温控超限标记, type: boolean }
+
+  - id: ColdChainEvent
+    label: IoT 温控告警事件
+    en_label: ColdChain Event
+    stage: coldchain
+    physical_table: iot_coldchain_logs
+    primary_key: event_id
+    position: { x: 960, y: 360 }
+    description: 车载/箱内温湿度传感器捕获的 2-8°C 越界事件，记录峰值温度、超温时长及 GSP 质量处置结果。
+    synonyms: ["温控告警", "超温事件", "冷链异常", "温度偏离", "GSP处置", "IoT告警"]
+    key_attributes:
+      - { name: event_id, label: 事件编号, type: string }
+      - { name: shipment_id, label: 关联运单, type: string }
+      - { name: max_temp_c, label: 峰值温度(°C), type: number }
+      - { name: duration_mins, label: 超温时长(分钟), type: integer }
+      - { name: severity, label: 严重等级, type: string }
+      - { name: gsp_disposition, label: GSP处置结果, type: string }
+
+  - id: BatchInventory
+    label: 批号级库存快照
+    en_label: Batch Inventory
+    stage: distribution
+    physical_table: wms_batch_inventory
+    primary_key: inventory_id
+    position: { x: 720, y: 80 }
+    description: 各区域仓批号维度的库存快照，区分在库总数、锁定/冻结数、有效可用数、安全库存及日均需求。
+    synonyms: ["库存", "可用库存", "断货风险", "安全库存", "近效期库存", "效期损耗", "压货", "缺货"]
+    key_attributes:
+      - { name: location_id, label: 仓库编码, type: string }
+      - { name: batch_no, label: 生产批号, type: string }
+      - { name: qty_on_hand, label: 在库总数(含冻结), type: integer }
+      - { name: qty_locked, label: 锁定/冻结数, type: integer }
+      - { name: qty_available, label: 有效可用数, type: integer }
+      - { name: safety_stock_qty, label: 安全库存, type: integer }
+      - { name: avg_daily_demand, label: 日均消耗, type: number }
+
+  - id: Location
+    label: 仓储与终端节点
+    en_label: Location
+    stage: master
+    physical_table: mdm_locations
+    primary_key: location_id
+    position: { x: 960, y: 180 }
+    description: 医药全链路物理节点，包括制药工厂（PLANT）、区域冷链仓（CDC/RDC）、医药商业公司（DISTRIBUTOR）与终端医院（HOSPITAL）。
+    synonyms: ["仓库", "区域仓", "华东仓", "华北仓", "华南仓", "西南仓", "商业公司", "医院", "大区"]
+    key_attributes:
+      - { name: location_id, label: 节点编码, type: string }
+      - { name: loc_name, label: 节点名称, type: string }
+      - { name: loc_type, label: 节点类型, type: string }
+      - { name: region, label: 所属大区, type: string }
+      - { name: city, label: 城市, type: string }
+
+  - id: SalesFlow
+    label: 出库与销售流向单
+    en_label: Sales Flow
+    stage: distribution
+    physical_table: erp_sales_orders
+    primary_key: order_id
+    position: { x: 960, y: 20 }
+    description: 商业出库与两票制流向单据，混合记录医院纯销、商业调拨、红字退货、样品与取消单，含含税及不含税金额。
+    synonyms: ["销售", "销售额", "医院纯销", "纯销额", "商业调拨", "流向", "退货", "两票制", "营收"]
+    key_attributes:
+      - { name: order_id, label: 单据编号, type: string }
+      - { name: order_date, label: 单据日期, type: date }
+      - { name: order_type, label: 单据类型(DIRECT_HOSPITAL/DISTRIBUTOR_TRANSFER/RETURN/SAMPLE), type: string }
+      - { name: amt_net, label: 不含税金额, type: number }
+      - { name: amt_with_tax, label: 含税金额, type: number }
+      - { name: status, label: 单据状态(COMPLETED/CANCELLED/IN_TRANSIT), type: string }
+
+relations:
+  - id: SUPPLIES
+    from: APISupplier
+    to: APILot
+    label: 供应原料批次
+    join_sql: "erp_api_suppliers.supplier_id = erp_api_po_lots.supplier_id"
+    cardinality: "1:N"
+  - id: USED_IN_BATCH
+    from: APILot
+    to: ProductionBatch
+    label: 投料生产
+    join_sql: "erp_api_po_lots.api_lot_id = mes_prod_batches.api_lot_id"
+    cardinality: "1:N"
+  - id: INSTANTIATED_AS
+    from: DrugProduct
+    to: ProductionBatch
+    label: 实例化为批号
+    join_sql: "mdm_products.product_id = mes_prod_batches.product_id"
+    cardinality: "1:N"
+  - id: STORED_AT
+    from: ProductionBatch
+    to: BatchInventory
+    label: 入库形成批号库存
+    join_sql: "mes_prod_batches.batch_no = wms_batch_inventory.batch_no"
+    cardinality: "1:N"
+  - id: HOLDS_INVENTORY
+    from: Location
+    to: BatchInventory
+    label: 仓储存放
+    join_sql: "mdm_locations.location_id = wms_batch_inventory.location_id"
+    cardinality: "1:N"
+  - id: TRANSPORTED_BY
+    from: ProductionBatch
+    to: Shipment
+    label: 干线发运
+    join_sql: "mes_prod_batches.batch_no = tms_shipments.batch_no"
+    cardinality: "1:N"
+  - id: EXECUTES
+    from: Carrier
+    to: Shipment
+    label: 承运履约
+    join_sql: "tms_carriers.carrier_id = tms_shipments.carrier_id"
+    cardinality: "1:N"
+  - id: TRIGGERED_ALERT
+    from: Shipment
+    to: ColdChainEvent
+    label: 触发温控告警
+    join_sql: "tms_shipments.shipment_id = iot_coldchain_logs.shipment_id"
+    cardinality: "1:N"
+  - id: FULFILLS_ORDER
+    from: ProductionBatch
+    to: SalesFlow
+    label: 批号出库流向
+    join_sql: "mes_prod_batches.batch_no = erp_sales_orders.batch_no"
+    cardinality: "1:N"
+  - id: RECEIVES_FLOW
+    from: Location
+    to: SalesFlow
+    label: 接收流向客户
+    join_sql: "mdm_locations.location_id = erp_sales_orders.customer_loc_id"
+    cardinality: "1:N"
+
+metrics:
+  - id: hospital_pure_sales_net
+    label: 医院纯销额（不含税）
+    certified: true
+    owner: 商业数据治理委员会
+    unit: "元（不含税）"
+    synonyms: ["纯销", "纯销额", "医院纯销", "医院销售额", "真实销售额", "净销售收入"]
+    related_entities: [SalesFlow, DrugProduct, Location]
+    formula_human: "仅统计流向终端医院（DIRECT_HOSPITAL）且状态为 COMPLETED 的不含税金额（amt_net），并扣减同维度已完成的退货单（RETURN）不含税金额；严格剔除商业调拨（DISTRIBUTOR_TRANSFER）、样品（SAMPLE）和取消单（CANCELLED）。"
+    sql_snippet: >
+      ROUND(SUM(CASE
+        WHEN o.order_type = 'DIRECT_HOSPITAL' AND o.status = 'COMPLETED' THEN o.amt_net
+        WHEN o.order_type = 'RETURN' AND o.status = 'COMPLETED' THEN -ABS(o.amt_net)
+        ELSE 0 END), 2)
+    trap_warning: "erp_sales_orders 同时混排了商业调拨单（约32%）、红字退货单（正值存储）、样品单、已取消单以及含税金额列，裸 SQL 直接 SUM(amt_with_tax) 会导致销售额虚高 40%+"
+
+  - id: distributor_transfer_ratio
+    label: 商业调拨占比
+    certified: true
+    owner: 商业渠道合规部
+    unit: "%"
+    synonyms: ["调拨占比", "商业调拨", "渠道压货", "两票制调拨率", "串货比例"]
+    related_entities: [SalesFlow, Location]
+    formula_human: "已完成的商业调拨不含税金额 /（已完成医院纯销不含税金额 + 已完成商业调拨不含税金额）× 100%。"
+    sql_snippet: >
+      ROUND(100.0 * SUM(CASE WHEN o.order_type = 'DISTRIBUTOR_TRANSFER' AND o.status = 'COMPLETED' THEN o.amt_net ELSE 0 END)
+      / NULLIF(SUM(CASE WHEN o.order_type IN ('DIRECT_HOSPITAL', 'DISTRIBUTOR_TRANSFER') AND o.status = 'COMPLETED' THEN o.amt_net ELSE 0 END), 0), 2)
+    trap_warning: "需排除 RETURN / SAMPLE / CANCELLED 单据，且分子分母统一使用 amt_net"
+
+  - id: effective_sellable_inventory
+    label: 有效可售库存
+    certified: true
+    owner: 质量与供应链运营部
+    unit: "支/盒"
+    synonyms: ["可用库存", "有效库存", "可售库存", "真实库存", "能卖的库存"]
+    related_entities: [BatchInventory, ProductionBatch, Location, DrugProduct]
+    formula_human: "最新快照日（snapshot_date = DATE '2026-12-24'）下，wms_batch_inventory.qty_available 且关联生产批号满足 qa_status = 'RELEASED' 且 exp_date > DATE '2026-12-24'。"
+    sql_snippet: >
+      SUM(CASE WHEN b.qa_status = 'RELEASED' AND b.exp_date > DATE '2026-12-24' THEN i.qty_available ELSE 0 END)
+    trap_warning: "qty_on_hand 包含 GSP 超温冻结批次（如华东仓 600 支）及 QA 检疫待放行批次，直接用 qty_on_hand 会完全掩盖华东断货风险"
+
+  - id: near_expiry_risk_value
+    label: 近效期高风险货值
+    certified: true
+    owner: 供应链效期管控组
+    unit: "元（不含税）"
+    synonyms: ["近效期", "效期风险", "近效期库存", "效期损耗", "临期药品", "快过期货值"]
+    related_entities: [BatchInventory, ProductionBatch, DrugProduct, Location]
+    formula_human: "最新快照日下，已放行且可售（qa_status='RELEASED' 且 qty_available > 0）的批号中，满足差异化近效期阈值（生物制剂/疫苗 ≤180天，化药 ≤365天）的可用库存 × 不含税单价。"
+    sql_snippet: >
+      ROUND(SUM(CASE
+        WHEN b.qa_status = 'RELEASED' AND i.qty_available > 0 AND b.exp_date > DATE '2026-12-24' AND (
+          (p.category IN ('BIOLOGIC', 'VACCINE') AND b.exp_date <= DATE '2026-12-24' + INTERVAL 180 DAY) OR
+          (p.category = 'CHEMICAL' AND b.exp_date <= DATE '2026-12-24' + INTERVAL 365 DAY)
+        ) THEN i.qty_available * p.unit_price_net ELSE 0 END), 2)
+    trap_warning: "生物制剂/疫苗与化药近效期阈值不同（180天 vs 365天），裸 SQL 通常按 90 天或 180 天一刀切导致漏报化药高危库存或错算已冻结库存"
+
+  - id: cold_chain_otif_rate
+    label: 冷链准时足量率（GSP OTIF）
+    certified: true
+    owner: 医药质量合规与物流部
+    unit: "%"
+    synonyms: ["OTIF", "准时足量率", "冷链履约率", "承运商考核", "温控合规率", "冷链交付"]
+    related_entities: [Shipment, Carrier, ProductionBatch, DrugProduct, ColdChainEvent]
+    formula_human: "仅统计冷链温控品（storage_temp = '2-8C'）已交付运单：同时满足 delivered_date <= promised_date（准时）、delivered_qty = ordered_qty（足量）、且 temp_excursion_flag = FALSE（全程无 GSP 温控超限）的占比。"
+    sql_snippet: >
+      ROUND(100.0 * AVG(CASE
+        WHEN s.delivered_date <= s.promised_date AND s.delivered_qty = s.ordered_qty AND s.temp_excursion_flag = FALSE
+        THEN 1.0 ELSE 0.0 END), 2)
+    trap_warning: "医药冷链 OTIF 必须把 temp_excursion_flag = FALSE 作为核心前提，否则捷冷物流 OTIF 会被高估 13 个百分点，掩盖 GSP 重大合规隐患"
+
+rules:
+  - id: rule_pure_sales_boundary
+    label: 两票制医院纯销口径约束
+    certified: true
+    related_entities: [SalesFlow, Location]
+    condition_human: "统计终端营收/纯销必须限定 order_type = 'DIRECT_HOSPITAL' 且 status = 'COMPLETED'，扣除 RETURN（以负值冲减），金额一律取不含税 amt_net；查询大区以客户节点（mdm_locations.region）或发货区域仓为准。"
+    trap_category: sales_definition_conflict
+
+  - id: rule_near_expiry_tiered
+    label: 差异化近效期预警规则（生物制剂 6 个月 / 化药 12 个月）
+    certified: true
+    related_entities: [DrugProduct, ProductionBatch, BatchInventory]
+    condition_human: "基准日期 2026-12-24：BIOLOGIC 与 VACCINE 距失效 ≤ 180 天为近效期；CHEMICAL 距失效 ≤ 365 天为近效期；仅针对 qa_status='RELEASED' 且 qty_available > 0 的有效库存计算效期风险。"
+    trap_category: tiered_business_rule
+
+  - id: rule_stockout_risk_threshold
+    label: 区域仓断货风险判定规则
+    certified: true
+    related_entities: [BatchInventory, ProductionBatch, Location, DrugProduct]
+    condition_human: "仅统计区域冷链仓/中心仓（loc_type IN ('CDC', 'RDC')）最新快照（snapshot_date = DATE '2026-12-24'）：按仓库+药品分组汇总有效可售库存（qa_status='RELEASED' 且 exp_date > DATE '2026-12-24' 的 qty_available 之和），日均需求与安全库存为仓品级常量须用 MAX(i.avg_daily_demand) 与 MAX(i.safety_stock_qty)；覆盖天数 = 有效可售库存 / MAX(i.avg_daily_demand) < 10 天 或 有效可售库存 < MAX(i.safety_stock_qty) 即判定为断货风险。"
+    trap_category: locked_inventory_trap
+
+  - id: rule_gsp_coldchain_otif
+    label: GSP 冷链零偏离履约规则
+    certified: true
+    related_entities: [Shipment, Carrier, ColdChainEvent]
+    condition_human: "2-8°C 温控药品运输一旦出现 temp_excursion_flag = TRUE，即便按时送达也视为非合规交付（OTIF 计为失败），且 CRITICAL 超温批次强制触发 GSP 冻结。"
+    trap_category: compliance_kpi_trap
+
+actions:
+  - id: cross_warehouse_transfer
+    label: 跨仓效期优化调拨
+    category: INVENTORY_REBALANCE
+    icon: ArrowLeftRight
+    description: 从同品库存盈余且含近效期可用批次的区域仓，通过 A 级冷链承运商紧急调拨至断货预警仓，一次解决“缺货 + 效期报废”双痛点。
+    parameters:
+      - { name: transfer_qty, label: 建议调拨数量（支）, type: slider, min: 100, max: 500, step: 50, default: 450 }
+      - name: carrier_id
+        label: 选用冷链承运商
+        type: select
+        default: CAR-01
+        options:
+          - { value: CAR-01, label: "国药冷链物流（A级 · OTIF 97.2% · ¥40/支 · 2天）" }
+          - { value: CAR-02, label: "顺丰医药冷运（A级 · OTIF 96.5% · ¥48/支 · 1.5天）" }
+  - id: gsp_deviation_and_carrier_switch
+    label: GSP 超温批次偏差评审 & 运力切换
+    category: COMPLIANCE_GOVERNANCE
+    icon: ShieldAlert
+    description: 对超温冻结批次 LOT-202609-05 启动 QA 稳定性偏差评估工单，并将华东核心冷链干线份额从低 OTIF 承运商（捷冷物流）切换至 A 级承运商。
+    parameters:
+      - name: reallocation_pct
+        label: 切出捷冷物流运力比例（%）
+        type: slider
+        min: 30
+        max: 100
+        step: 10
+        default: 80
+      - name: qa_priority
+        label: QA 偏差评审优先级
+        type: select
+        default: P0_24H
+        options:
+          - { value: P0_24H, label: "P0 紧急（24小时内出具稳定性放行/报废结论）" }
+          - { value: P1_72H, label: "P1 标准（72小时常规 GSP 偏差流程）" }
+
+demo_questions:
+  - id: pharma_q1
+    tag: "A/B 口径对比"
+    tag_type: ab
+    question: "上季度华东区各重点药品的医院纯销额是多少？商业调拨占比高不高？"
+    hint: "对比裸库误算含税/调拨/退货 vs 本体认证纯销口径"
+    recommended_ab: true
+  - id: pharma_q2
+    tag: "A/B 规则对比"
+    tag_type: rule
+    question: "当前全国各区域仓有哪些近效期高风险库存？涉及多少货值？"
+    hint: "验证生物制剂 ≤6个月 vs 化药 ≤12个月差异化本体规则"
+    recommended_ab: true
+  - id: pharma_q3
+    tag: "根因下钻 + Action"
+    tag_type: root_cause
+    question: "目前哪些核心冷链药品存在断货风险？帮我排查原因并给出应对方案。"
+    hint: "压轴主戏：暴露冻结库存陷阱 → 一键跨产运销溯源 → 跨仓调拨推演"
+    recommended_ab: true
+  - id: pharma_q4
+    tag: "冷链 GSP 合规"
+    tag_type: compliance
+    question: "近半年各冷链承运商的 OTIF 表现如何？哪些线路温控超限最严重？"
+    hint: "验证医药专属 GSP 温控零偏离 OTIF 定义"
+    recommended_ab: true
+  - id: pharma_q5
+    tag: "诚实拒答 · Jev 门控"
+    tag_type: refusal
+    question: "上个月我们在学术推广会议上的广告 ROI 是多少？"
+    hint: "验证 Jev 1.16 亚秒级范围门控，诚实拒答并推荐本体可查替代指标"
+    recommended_ab: false
